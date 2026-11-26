@@ -45,7 +45,9 @@ class Obstacle {
 
 export default function Home() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [obstacles, setObstacles] = useState<Obstacle[]>([]);
 
+  // clear canvas and draw every obstacle
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -53,11 +55,27 @@ export default function Home() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const obstacle = new Obstacle(100, 100, {kind: "rectangle", width: 80, height: 60}, "gray");
-    obstacle.draw(ctx);
-  })
+    for (const obstacle of obstacles) {
+      obstacle.draw(ctx);
+    }
+  }, [obstacles])
 
+  function handlePointerDown(event: PointerEvent<HTMLCanvasElement>) {
+    if (event.button !== 0) {
+      return;
+    }
 
+    const canvas = event.currentTarget;
+    const bounds = canvas.getBoundingClientRect();
+
+    // Convert the position of the pointer to convas coordinates
+    const x = (event.clientX - bounds.left) * (canvas.width / bounds.width);
+    const y = (event.clientY - bounds.top) * (canvas.height / bounds.height);
+
+    const obstacle = new Obstacle(x, y, {kind:"rectangle", width: 80, height: 60}, "blue");
+
+    setObstacles((previous) => [...previous, obstacle]);
+  }
 
 
   return (
@@ -65,9 +83,12 @@ export default function Home() {
       ref={canvasRef}
       width={800}
       height={500}
+      onPointerDown={handlePointerDown}
       style={{
         border: "1px solid black",
         backgroundColor: "white",
+        cursor: "crosshair",
+        touchAction: "none"
       }}
     />
   );
