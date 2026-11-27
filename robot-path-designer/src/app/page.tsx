@@ -25,6 +25,7 @@ import {
 } from "./scene";
 
 import type { Point, Scene } from "./scene";
+import { useSimulation } from "./useSimulation";
 
 type Tool = "select" | "rectangle" | "circle" | "robot" | "goal" | "path";
 
@@ -66,6 +67,15 @@ export default function Home() {
 
   const scene = history.present;
   const {items, robot, goal, path} = scene;
+  const {
+    simulationRobot,
+    isRunning,
+    canRun,
+    finished,
+    progress,
+    toggleSimulation,
+    resetSimulation,
+  } = useSimulation(scene);
 
   const displayed = preview
     ? items.map((item) => (item.id === preview.id ? preview : item))
@@ -127,10 +137,11 @@ export default function Home() {
     }
 
     goal?.draw(ctx);
-    robot.draw(ctx);
-  }, [items, preview, selectedId, showGrid, robot, goal, path, draftPath]);
+    simulationRobot.draw(ctx);
+  }, [items, preview, selectedId, showGrid, robot, goal, path, draftPath, simulationRobot]);
 
   function commitScene(changes: Partial<Scene>) {
+    resetSimulation();
     dispatch({
       type: "commit",
       scene: { ...scene, ...changes },
@@ -174,6 +185,7 @@ export default function Home() {
   function chooseTool(next: Tool) {
     if (next === "path" && !goal) return;
 
+    resetSimulation();
     cancelDrag();
     setTool(next);
     setHoveredId(null);
@@ -204,6 +216,8 @@ export default function Home() {
     ) {
       return;
     }
+
+    resetSimulation();
 
     event.preventDefault();
     event.currentTarget.focus();
@@ -424,11 +438,13 @@ export default function Home() {
   }
 
   function undo() {
+    resetSimulation();
     cancelDrag();
     dispatch({ type: "undo" });
   }
 
   function redo() {
+    resetSimulation();
     cancelDrag();
     dispatch({ type: "redo" });
   }
@@ -471,6 +487,7 @@ export default function Home() {
     if (modifier || event.altKey) return;
 
     if (key === "escape") {
+      resetSimulation();
       cancelDrag();
       setTool("select");
       setSelectedId(null);
@@ -521,6 +538,16 @@ export default function Home() {
     chooseTool("select");
   }
 
+  function runSimulation() {
+    cancelDrag();
+    setSelectedId(null);
+
+    // Don't use chooseTool here: it resets playback.
+    setTool("select");
+
+    toggleSimulation();
+  }
+
   const shapeSize = selected?.shape;
 
   return (
@@ -560,6 +587,25 @@ export default function Home() {
               <kbd>{shortcut}</kbd>
             </button>
           ))}
+          <button
+            className={styles.secondaryButton}
+            disabled={!canRun}
+            onClick={runSimulation}
+          >
+            {isRunning
+              ? "Pause"
+              : progress > 0 && !finished
+                ? "Resume"
+                : "Run simulation"}
+          </button>
+
+          <button
+            className={styles.smallButton}
+            disabled={!isRunning && progress === 0}
+            onClick={resetSimulation}
+          >
+            Reset
+          </button>
         </div>
 
         <div className={styles.divider} />
@@ -644,10 +690,8 @@ export default function Home() {
 
           <div className={styles.stageFooter}>
 
-            <span>
-              {items.length} object{items.length === 1 ? "" : "s"}
-              {""}
-              {snap ? "Snap on" : ""}
+            <span aria-label="Simulation progress">
+              {Math.round(progress * 100)}%
             </span>
           </div>
         </section>
