@@ -14,6 +14,8 @@ import {
   place,
 } from "./editor";
 
+import { Robot } from "./robot";
+
 import type { ObstacleShape } from "./editor";
 
 type Tool = "select" | "rectangle" | "circle";
@@ -47,6 +49,7 @@ export default function Home() {
   const [width, setWidth] = useState(100);
   const [height, setHeight] = useState(70);
   const [radius, setRadius] = useState(40);
+  const [robot, setRobot] = useState(() => new Robot(80, 80));
 
   const [showGrid, setShowGrid] = useState(true);
   const [snap, setSnap] = useState(false);
@@ -109,7 +112,9 @@ export default function Home() {
         active.height + 6
       );
     }
-  }, [items, preview, selectedId, showGrid]);
+
+    robot.draw(ctx);
+  }, [items, preview, selectedId, showGrid, robot]);
 
   function commit(next: Obstacle[]) {
     dispatch({ type: "commit", items: next });
