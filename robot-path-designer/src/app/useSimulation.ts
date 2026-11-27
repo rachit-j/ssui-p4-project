@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { routePoints } from "./scene";
 import type { Point, Scene } from "./scene";
+import type { Obstacle } from "./editor";
+import { firstPathCollision } from "./collision";
 
 type Segment = {
   start: Point;
@@ -20,6 +22,7 @@ type Playback = {
   scene: Scene;
   distance: number;
   running: boolean;
+  collision: Obstacle | null;
 };
 
 // convert points into distances
@@ -90,10 +93,19 @@ export function useSimulation(scene: Scene, speed = 120) {
     [scene]
   );
 
+  const firstHit = useMemo(() =>
+        firstPathCollision(
+        routePoints(scene.robot, scene.goal, scene.path),
+        scene.robot.radius,
+        scene.items
+        ), [scene]
+    );
+
   const [playback, setPlayback] = useState<Playback>({
     scene,
     distance: 0,
     running: false,
+    collision: null,
   });
 
   const distanceRef = useRef(0);
@@ -110,7 +122,9 @@ export function useSimulation(scene: Scene, speed = 120) {
     Number.isFinite(speed) &&
     speed > 0;
 
-  const finished = canRun && distance >= route.length;
+  const collisionObstacle = playback.scene === scene ? playback.collision : null;
+
+    const finished = canRun && !collisionObstacle && distance >= route.length;
 
   function cancelFrame() {
     if (frameRef.current !== null) {
@@ -125,26 +139,30 @@ export function useSimulation(scene: Scene, speed = 120) {
     distanceRef.current = 0;
 
     setPlayback({
-      scene,
-      distance: 0,
-      running: false,
+        scene,
+        distance: 0,
+        running: false,
+        collision: null,
     });
-  }
+    }
 
-  function toggleSimulation() {
+    function toggleSimulation() {
     if (!canRun) return;
 
     cancelFrame();
 
-    const nextDistance = finished ? 0 : distance;
+    const nextDistance =
+        finished || collisionObstacle ? 0 : distance;
+
     distanceRef.current = nextDistance;
 
     setPlayback({
-      scene,
-      distance: nextDistance,
-      running: !isRunning,
+        scene,
+        distance: nextDistance,
+        running: !isRunning,
+        collision: null,
     });
-  }
+    }
 
   useEffect(() => {
     if (!isRunning || !canRun) return;
@@ -153,46 +171,53 @@ export function useSimulation(scene: Scene, speed = 120) {
     let cancelled = false;
 
     function tick(time: number) {
-      if (cancelled) return;
+        if (cancelled) return;
 
-      // Limit large jumps after returning from a background tab.
-      const dt =
+        const dt =
         previousTime === null
-          ? 0
-          : Math.min((time - previousTime) / 1000, 0.1);
+            ? 0
+            : Math.min((time - previousTime) / 1000, 0.1);
 
-      previousTime = time;
+        previousTime = time;
 
-      distanceRef.current = Math.min(
-        route.length,
+        // Stop at the first collision or the end of the route.
+        distanceRef.current = Math.min(
+        firstHit?.distance ?? route.length,
         distanceRef.current + speed * dt
-      );
+        );
 
-      const done = distanceRef.current >= route.length;
+        const hit =
+        firstHit !== null &&
+        distanceRef.current >= firstHit.distance;
 
-      setPlayback({
+        const done = hit || distanceRef.current >= route.length;
+
+        setPlayback({
         scene,
         distance: distanceRef.current,
         running: !done,
-      });
+        collision: hit ? firstHit.obstacle : null,
+        });
 
-      frameRef.current = done
+        // Schedule another frame only while moving.
+        frameRef.current = done
         ? null
         : requestAnimationFrame(tick);
-    }
+    } // Close tick here.
 
+    // Start the animation.
     frameRef.current = requestAnimationFrame(tick);
 
     return () => {
-      cancelled = true;
+        cancelled = true;
 
-      if (frameRef.current !== null) {
+        if (frameRef.current !== null) {
         cancelAnimationFrame(frameRef.current);
-      }
+        }
 
-      frameRef.current = null;
+        frameRef.current = null;
     };
-  }, [isRunning, canRun, route, scene, speed]);
+    }, [isRunning, canRun, route, scene, speed, firstHit]);
 
   const simulationRobot = useMemo(() => {
     const pose = sampleRoute(route, distance);
@@ -207,8 +232,9 @@ export function useSimulation(scene: Scene, speed = 120) {
     isRunning,
     canRun,
     finished,
+    collisionObstacle,
     progress: route.length ? distance / route.length : 0,
     toggleSimulation,
     resetSimulation,
-  };
+    };
 }

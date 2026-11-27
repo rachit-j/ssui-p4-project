@@ -72,6 +72,7 @@ export default function Home() {
     isRunning,
     canRun,
     finished,
+    collisionObstacle,
     progress,
     toggleSimulation,
     resetSimulation,
@@ -594,14 +595,16 @@ export default function Home() {
           >
             {isRunning
               ? "Pause"
-              : progress > 0 && !finished
-                ? "Resume"
-                : "Run simulation"}
+              : collisionObstacle
+                ? "Run again"
+                : progress > 0 && !finished
+                  ? "Resume"
+                  : "Run simulation"}
           </button>
 
           <button
             className={styles.smallButton}
-            disabled={!isRunning && progress === 0}
+            disabled={!isRunning && progress === 0 && !collisionObstacle}
             onClick={resetSimulation}
           >
             Reset
@@ -692,6 +695,19 @@ export default function Home() {
 
             <span aria-label="Simulation progress">
               {Math.round(progress * 100)}%
+            </span>
+
+            <span
+              role="status"
+              style={{ color: collisionObstacle ? "#b42318" : undefined }}
+            >
+              {collisionObstacle
+                ? `Collision with ${collisionObstacle.name}`
+                : isRunning
+                  ? "Running"
+                  : finished
+                    ? "Finished"
+                    : "Ready"}
             </span>
           </div>
         </section>
