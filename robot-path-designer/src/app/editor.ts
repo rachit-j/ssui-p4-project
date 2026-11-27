@@ -133,36 +133,3 @@ export type History = {
     present: Obstacle[];
     future: Obstacle[][];
 };
-
-export type HistoryAction = 
-    | {type: "commit"; items: Obstacle[]}
-    | {type: "undo"}
-    | {type: "redo"};
-
-export function historyReducer(state: History, action: HistoryAction) {
-    if (action.type === "commit") {
-        return {
-            past: [...state.past, state.present].slice(-100),
-            present: action.items,
-            future: [],
-        }
-    };
-
-    if (action.type === "undo" && state.past.length) {
-        return {
-            past: state.past.slice(0, -1),
-            present: state.past[state.past.length - 1],
-            future: [state.present, ...state.future]
-        };
-    }
-
-    if (action.type === "redo" && state.future.length) {
-        return {
-            past: [...state.past, state.present],
-            present: state.future[0],
-            future: state.future.slice(1)
-        };
-    }
-
-    return state;
-}
