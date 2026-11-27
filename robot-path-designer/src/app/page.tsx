@@ -10,15 +10,23 @@ import {
   WORLD,
   clamp,
   hitTest,
-  historyReducer,
   place,
 } from "./editor";
 
 import { Robot } from "./robot";
+import { Goal } from "./goal";
 
 import type { ObstacleShape } from "./editor";
 
-type Tool = "select" | "rectangle" | "circle";
+import {
+  createSceneHistory,
+  sceneReducer,
+  drawPath
+} from "./scene";
+
+import type { Point, Scene } from "./scene";
+
+type Tool = "select" | "rectangle" | "circle" | "robot" | "goal" | "path";
 
 type Drag = {
   pointerId: number;
@@ -28,17 +36,20 @@ type Drag = {
   current: Obstacle;
 };
 
+type PathDrag = {
+  pointerId: number;
+  points: Point[];
+};
+
 const COLORS = ["#a3e635", "#38bdf8", "#c4b5fd", "#fb7185", "#e2e8f0"]
 
 export default function Home() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<Drag | null>(null);
 
-  const [history, dispatch] = useReducer(historyReducer, {
-    past: [],
-    present: [],
-    future: [],
-  });
+  const [history, dispatch] = useReducer(sceneReducer, undefined, createSceneHistory);
+  const pathDragRef = useRef<PathDrag | null>(null);
+  const [draftPath, setDraftPath] = useState<Point[] | null>(null);
 
   const [tool, setTool] = useState<Tool>("select");
   const [selectedId, setSelectedId] = useState<Obstacle["id"] | null>(null);
@@ -49,12 +60,12 @@ export default function Home() {
   const [width, setWidth] = useState(100);
   const [height, setHeight] = useState(70);
   const [radius, setRadius] = useState(40);
-  const [robot, setRobot] = useState(() => new Robot(80, 80));
 
   const [showGrid, setShowGrid] = useState(true);
   const [snap, setSnap] = useState(false);
 
-  const items = history.present;
+  const scene = history.present;
+  const {items, robot, goal, path} = scene;
 
   const displayed = preview
     ? items.map((item) => (item.id === preview.id ? preview : item))
@@ -91,6 +102,8 @@ export default function Home() {
       }
     }
 
+    drawPath(ctx, robot, goal, draftPath ?? path);
+
     for (const item of items) {
       const rendered = preview?.id === item.id ? preview : item;
       rendered.draw(ctx);
@@ -113,27 +126,54 @@ export default function Home() {
       );
     }
 
+    goal?.draw(ctx);
     robot.draw(ctx);
-  }, [items, preview, selectedId, showGrid, robot]);
+  }, [items, preview, selectedId, showGrid, robot, goal, path, draftPath]);
 
+  function commitScene(changes: Partial<Scene>) {
+    dispatch({
+      type: "commit",
+      scene: { ...scene, ...changes },
+    });
+  }
+
+  // existing operations keep using commit
   function commit(next: Obstacle[]) {
-    dispatch({ type: "commit", items: next });
+    commitScene({ items: next });
+  }
+
+  function clearPath() {
+    cancelDrag();
+
+    if (path.length) {
+      commitScene({ path: [] });
+    }
   }
 
   function cancelDrag() {
-    const drag = dragRef.current;
+    const pointerId =
+      dragRef.current?.pointerId ??
+      pathDragRef.current?.pointerId;
 
     dragRef.current = null;
+    pathDragRef.current = null;
+
     setPreview(null);
+    setDraftPath(null);
 
     const canvas = canvasRef.current;
 
-    if (drag && canvas?.hasPointerCapture(drag.pointerId)) {
-      canvas.releasePointerCapture(drag.pointerId);
+    if (
+      pointerId !== undefined &&
+      canvas?.hasPointerCapture(pointerId)
+    ) {
+      canvas.releasePointerCapture(pointerId);
     }
   }
 
   function chooseTool(next: Tool) {
+    if (next === "path" && !goal) return;
+
     cancelDrag();
     setTool(next);
     setHoveredId(null);
@@ -143,20 +183,78 @@ export default function Home() {
     const bounds = event.currentTarget.getBoundingClientRect();
 
     return {
-      x: ((event.clientX - bounds.left) * WORLD.width) / bounds.width,
-      y: ((event.clientY - bounds.top) * WORLD.height) / bounds.height,
+      x: clamp(
+        ((event.clientX - bounds.left) * WORLD.width) / bounds.width,
+        0,
+        WORLD.width
+      ),
+      y: clamp(
+        ((event.clientY - bounds.top) * WORLD.height) / bounds.height,
+        0,
+        WORLD.height
+      ),
     };
   }
 
   function pointerDown(event: PointerEvent<HTMLCanvasElement>) {
-    if (event.button !== 0 || dragRef.current) return;
+    if (
+      event.button !== 0 ||
+      dragRef.current ||
+      pathDragRef.current
+    ) {
+      return;
+    }
 
     event.preventDefault();
     event.currentTarget.focus();
 
     const { x, y } = point(event);
 
-    if (tool !== "select") {
+    const snapped = (value: number) =>
+      snap ? Math.round(value / WORLD.grid) * WORLD.grid : value;
+
+    // Place the robot or goal.
+    if (tool === "robot" || tool === "goal") {
+      const radius = tool === "robot" ? robot.radius : 14;
+
+      const position = {
+        x: clamp(snapped(x), radius, WORLD.width - radius),
+        y: clamp(snapped(y), radius, WORLD.height - radius),
+      };
+
+      if (tool === "robot") {
+        commitScene({ robot: robot.with(position) });
+      } else {
+        commitScene({
+          goal: new Goal(position.x, position.y),
+        });
+      }
+
+      setSelectedId(null);
+      chooseTool("select");
+      return;
+    }
+
+    // draw replacement path
+    if (tool === "path") {
+      if (!goal) return;
+
+      const points = [{ x, y }];
+
+      pathDragRef.current = {
+        pointerId: event.pointerId,
+        points,
+      };
+
+      setDraftPath(points);
+      setSelectedId(null);
+
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
+
+    // Create an obstacle.
+    if (tool === "rectangle" || tool === "circle") {
       const shape: ObstacleShape =
         tool === "rectangle"
           ? { kind: "rectangle", width, height }
@@ -174,6 +272,7 @@ export default function Home() {
       return;
     }
 
+    // Select and drag an obstacle.
     const hit = hitTest(items, x, y);
 
     setSelectedId(hit?.id ?? null);
@@ -206,6 +305,23 @@ export default function Home() {
   }
 
   function pointerMove(event: PointerEvent<HTMLCanvasElement>) {
+    const drawing = pathDragRef.current;
+
+    if (drawing) {
+      if (drawing.pointerId !== event.pointerId) return;
+
+      const next = point(event);
+      const last = drawing.points[drawing.points.length - 1];
+
+      // avoid nearly identical points
+      if (Math.hypot(next.x - last.x, next.y - last.y) >= 4) {
+        drawing.points = [...drawing.points, next];
+        setDraftPath(drawing.points);
+      }
+
+      return;
+    }
+
     const drag = dragRef.current;
 
     if (drag && drag.pointerId === event.pointerId) {
@@ -218,6 +334,34 @@ export default function Home() {
   }
 
   function pointerUp(event: PointerEvent<HTMLCanvasElement>) {
+    const drawing = pathDragRef.current;
+
+    if (drawing) {
+      if (drawing.pointerId !== event.pointerId) return;
+
+      const next = point(event);
+      const last = drawing.points[drawing.points.length - 1];
+
+      const points =
+        Math.hypot(next.x - last.x, next.y - last.y) > 0.5
+          ? [...drawing.points, next]
+          : drawing.points;
+
+      pathDragRef.current = null;
+      setDraftPath(null);
+
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+
+      // undo the whole gesture
+      if (points.length > 1) {
+        commitScene({ path: points });
+      }
+
+      return;
+    }
+
     const drag = dragRef.current;
 
     if (!drag || drag.pointerId !== event.pointerId) return;
@@ -335,6 +479,9 @@ export default function Home() {
     if (key === "v") chooseTool("select");
     if (key === "r") chooseTool("rectangle");
     if (key === "c") chooseTool("circle");
+    if (key === "p") chooseTool("robot");
+    if (key === "g") chooseTool("goal");
+    if (key === "l") chooseTool("path");
 
     if (key === "delete" || key === "backspace") {
       event.preventDefault();
@@ -395,6 +542,9 @@ export default function Home() {
             ["select", "Select", "V"],
             ["rectangle", "Rectangle", "R"],
             ["circle", "Circle", "C"],
+            ["robot", "Place robot", "P"],
+            ["goal", "Place goal", "G"],
+            ["path", "Draw path", "L"],
           ] as const).map(([value, label, shortcut]) => (
             <button
               key={value}
@@ -404,6 +554,7 @@ export default function Home() {
               aria-pressed={tool === value}
               title={`${label} (${shortcut})`}
               onClick={() => chooseTool(value)}
+              disabled={value === "path" && !goal}
             >
               {label}
               <kbd>{shortcut}</kbd>
@@ -429,6 +580,14 @@ export default function Home() {
           title="Redo (Ctrl/Cmd+Shift+Z)"
         >
           Redo
+        </button>
+
+        <button
+          className={styles.smallButton}
+          disabled={!path.length && !draftPath}
+          onClick={clearPath}
+        >
+          Clear path
         </button>
 
         <div className={styles.toolbarSpacer} />
@@ -481,12 +640,6 @@ export default function Home() {
                 if (!dragRef.current) setHoveredId(null);
               }}
             />
-
-            {items.length === 0 && (
-              <div className={styles.emptyCanvas}>
-                <p>Choose a shape, then click to add it.</p>
-              </div>
-            )}
           </div>
 
           <div className={styles.stageFooter}>
@@ -507,7 +660,29 @@ export default function Home() {
             {tool === "select" ? "Properties" : `New ${tool}`}
           </div>
 
-          {tool === "select" && !selected ? (
+          {tool === "robot" || tool === "goal" || tool === "path" ? (
+            <div className={styles.panelHint}>
+              <p>
+                Robot: {Math.round(robot.x)}, {Math.round(robot.y)}
+              </p>
+
+              <p>
+                Goal:{" "}
+                {goal
+                  ? `${Math.round(goal.x)}, ${Math.round(goal.y)}`
+                  : "Not placed"}
+              </p>
+
+              <p>Path: {(draftPath ?? path).length} points</p>
+
+              {tool === "path" && (
+                <p>
+                  Drawing a new path replaces the previous one.
+                  Its endpoints follow the robot and goal.
+                </p>
+              )}
+            </div>
+          ) : tool === "select" && !selected ? (
             <div className={styles.emptyInspector}>
               <p>Select an object to edit it.</p>
             </div>
