@@ -221,7 +221,7 @@ export default function Home() {
     resetSimulation();
 
     event.preventDefault();
-    event.currentTarget.focus();
+    event.currentTarget.focus({preventScroll: true});
 
     const { x, y } = point(event);
 
@@ -661,8 +661,15 @@ export default function Home() {
       </nav>
 
       <div className={styles.workspace}>
-        <section className={styles.stage} aria-label="Obstacle course">
-          <div className={styles.canvasFrame}>
+      <section className={styles.stage} aria-label="Obstacle course">
+        <div className={styles.canvasArea}>
+          <div
+            className={styles.canvasFrame}
+            style={{
+              width: `min(100cqw, ${(100 * WORLD.width) / WORLD.height}cqh)`,
+              aspectRatio: `${WORLD.width} / ${WORLD.height}`,
+            }}
+          >
             <canvas
               ref={canvasRef}
               width={WORLD.width}
@@ -690,6 +697,7 @@ export default function Home() {
               }}
             />
           </div>
+        </div>
 
           <div className={styles.stageFooter}>
 
