@@ -99,3 +99,4 @@ Collision detection treats the whole robot as the whole circle and has it check 
 | src/app/scene.ts         | Scene data, undo/redo reducer, route construction, and path rendering                             |
 | src/app/useSimulation.ts | Route sampling, animation, playback state, and progress                                           |
 | src/app/collision.ts     | Continuous collision calculations and earliest route contact                                      |
+| src/app/page.module.css  | CSS Module for the editor layout, toolbar, canvas area, and properties panel                      |
