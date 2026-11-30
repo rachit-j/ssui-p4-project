@@ -1,9 +1,11 @@
+// Class for the robot
 export class Robot {
     readonly x: number;
     readonly y: number;
     readonly heading: number;
     readonly radius: number;
 
+    // Constructor, heading and current radius preset (can be changed but not from UI)
     constructor(x: number, y: number, heading = 0, radius = 18) {
         this.x = x;
         this.y = y;
@@ -19,6 +21,7 @@ export class Robot {
         return new Robot(changes.x ?? this.x, changes.y ?? this.y, changes.heading ?? this.heading, this.radius);
     }
 
+    // Draw the robot relative to the heading
     draw (ctx: CanvasRenderingContext2D) {
         ctx.save();
 

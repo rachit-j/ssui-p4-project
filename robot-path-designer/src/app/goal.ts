@@ -1,14 +1,17 @@
+// Class for the goal object
 export class Goal {
     readonly x: number;
     readonly y: number;
     readonly radius = 14;
 
+    // Constructor for goal
     constructor (x: number, y: number) {
         this.x = x;
         this.y = y;
         Object.freeze(this);
     }
 
+    // Draw the goal
     draw (ctx: CanvasRenderingContext2D) {
         ctx.save();
 
