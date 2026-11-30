@@ -6,7 +6,7 @@ This NextJs app is a robot path designer for building an obstacle course, drawin
 
 ## Setup and Running
 
-This project uses Next.js, React, Typescript, and the browser's CSS canvas API. Path drawing, object manipulation, scene history, animation, and collision detection are implemented in the project without a drawing or physics library.
+This project uses Next.js, React, Typescript, and the browser's HTML canvas API. Path drawing, object manipulation, scene history, animation, and collision detection are implemented in the project without a drawing or physics library.
 
 From the repository root, navigate to the project folder `robot-path-designer` and then run:
 
@@ -27,6 +27,17 @@ Dependencies and package versions are in `package.json`.
     "react-dom": "19.3.0"
   }
 ```
+
+The full list of dependences includes Typescript since the code is written in typescript.
+
+|     Package     |           Version          |
+|:---------------:|:--------------------------:|
+| Next.js         | 16.4.6                     |
+| React           | 19.3.0                     |
+| React DOM       | 19.3.0                     |
+| create-next-app | ^16.4.6 (locked to 16.4.6) |
+| TypeScript      | ^5 (locked to 5.9.3)       |
+
 
 Since `package-lock.json` is included, you can use `npm install` (preferred) or `npm ci` to install those versions.
 
