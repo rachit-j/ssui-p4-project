@@ -6,6 +6,9 @@ import type { Point, Scene } from "./scene";
 import type { Obstacle } from "./editor";
 import { firstPathCollision } from "./collision";
 
+// File for running a simulation
+
+// Type for sgements between points
 type Segment = {
   start: Point;
   end: Point;
@@ -13,11 +16,13 @@ type Segment = {
   offset: number;
 };
 
+// A route is a collection of segments
 type Route = {
   segments: Segment[];
   length: number;
 };
 
+// Playback is a run for a a scene, track progress and if collisions happen
 type Playback = {
   scene: Scene;
   distance: number;
@@ -25,7 +30,7 @@ type Playback = {
   collision: Obstacle | null;
 };
 
-// convert points into distances
+// Convert route points into segments which are then merged into a route
 export function buildRoute(points: Point[]): Route {
   const segments: Segment[] = [];
   let length = 0;
@@ -39,7 +44,7 @@ export function buildRoute(points: Point[]): Route {
       end.y - start.y
     );
 
-    // ignore duplicates
+    // ignore duplicates (consecutively)
     if (size === 0) continue;
 
     segments.push({
@@ -55,22 +60,26 @@ export function buildRoute(points: Point[]): Route {
   return { segments, length };
 }
 
-// find position along route distance
+// Find the position and heading of a robot using the distance
 export function sampleRoute(route: Route, distance: number) {
   if (!route.segments.length) return null;
 
+  // Bound the distance we are searching for
   const bounded = Math.max(
     0,
     Math.min(route.length, distance)
   );
 
+  // Find the segment we are searching for
   const segment =
     route.segments.find(
       (item) => bounded <= item.offset + item.length
     ) ?? route.segments[route.segments.length - 1];
 
+  // Find the fraction of the segment we are looking for
   const t = (bounded - segment.offset) / segment.length;
 
+  // Find and return the direction (radian using atan2(delta y, delta x)) and the coordinates
   return {
     x: segment.start.x +
       (segment.end.x - segment.start.x) * t,
@@ -85,6 +94,8 @@ export function sampleRoute(route: Route, distance: number) {
   };
 }
 
+// Manage playback seperately from the saved scene
+// Speed is fixed at 120 world coordinates / sec
 export function useSimulation(scene: Scene, speed = 120) {
   const route = useMemo(
     () => buildRoute(
@@ -93,6 +104,7 @@ export function useSimulation(scene: Scene, speed = 120) {
     [scene]
   );
 
+  // Calculate the first collision along the full route
   const firstHit = useMemo(() =>
         firstPathCollision(
         routePoints(scene.robot, scene.goal, scene.path),
@@ -108,15 +120,16 @@ export function useSimulation(scene: Scene, speed = 120) {
     collision: null,
   });
 
+  // Keep latest distance and pending animation frame between renders
   const distanceRef = useRef(0);
   const frameRef = useRef<number | null>(null);
 
-  const distance =
-    playback.scene === scene ? playback.distance : 0;
+  // Ignore playback from older scenes after an edit or after history change
+  const distance = playback.scene === scene ? playback.distance : 0;
 
-  const isRunning =
-    playback.scene === scene && playback.running;
+  const isRunning = playback.scene === scene && playback.running;
 
+  // Playback requires nonempty route and valid positive finite speed
   const canRun =
     route.length > 0 &&
     Number.isFinite(speed) &&
@@ -124,8 +137,10 @@ export function useSimulation(scene: Scene, speed = 120) {
 
   const collisionObstacle = playback.scene === scene ? playback.collision : null;
 
+  // We reach the end only if we can run and we dont hit a collision obstacle and we go all the way
     const finished = canRun && !collisionObstacle && distance >= route.length;
 
+    // Cancel the next frame
   function cancelFrame() {
     if (frameRef.current !== null) {
       cancelAnimationFrame(frameRef.current);
@@ -134,6 +149,7 @@ export function useSimulation(scene: Scene, speed = 120) {
     frameRef.current = null;
   }
 
+  // Reset the simulation
   function resetSimulation() {
     cancelFrame();
     distanceRef.current = 0;
@@ -146,6 +162,7 @@ export function useSimulation(scene: Scene, speed = 120) {
     });
     }
 
+    // Pause/resume playback. If valid state (not collision or end), can continue, otherwise restart
     function toggleSimulation() {
     if (!canRun) return;
 
@@ -173,6 +190,7 @@ export function useSimulation(scene: Scene, speed = 120) {
     function tick(time: number) {
         if (cancelled) return;
 
+        // Convert elapsed time to seconds and cap large gaps at 0.1 seconds, use 0 for the first time
         const dt =
         previousTime === null
             ? 0
@@ -180,10 +198,10 @@ export function useSimulation(scene: Scene, speed = 120) {
 
         previousTime = time;
 
-        // Stop at the first collision or the end of the route.
+        // Stop at the first collision or the end of the route
         distanceRef.current = Math.min(
-        firstHit?.distance ?? route.length,
-        distanceRef.current + speed * dt
+          firstHit?.distance ?? route.length,
+          distanceRef.current + speed * dt
         );
 
         const hit =
@@ -192,22 +210,24 @@ export function useSimulation(scene: Scene, speed = 120) {
 
         const done = hit || distanceRef.current >= route.length;
 
+        // Update the displayed progress and stop if collisions occur
         setPlayback({
-        scene,
-        distance: distanceRef.current,
-        running: !done,
-        collision: hit ? firstHit.obstacle : null,
+          scene,
+          distance: distanceRef.current,
+          running: !done,
+          collision: hit ? firstHit.obstacle : null,
         });
 
-        // Schedule another frame only while moving.
+        // Schedule another frame only while moving
         frameRef.current = done
         ? null
         : requestAnimationFrame(tick);
-    } // Close tick here.
+    } // Close tick here
 
-    // Start the animation.
+    // Start the animation
     frameRef.current = requestAnimationFrame(tick);
 
+    // Stop the animation
     return () => {
         cancelled = true;
 
@@ -219,6 +239,7 @@ export function useSimulation(scene: Scene, speed = 120) {
     };
     }, [isRunning, canRun, route, scene, speed, firstHit]);
 
+  // Create robot without changing its saved starting position
   const simulationRobot = useMemo(() => {
     const pose = sampleRoute(route, distance);
 
@@ -227,6 +248,7 @@ export function useSimulation(scene: Scene, speed = 120) {
       : scene.robot;
   }, [route, distance, isRunning, scene.robot]);
 
+  // Return everything (robot, status, controls) to caller
   return {
     simulationRobot,
     isRunning,
