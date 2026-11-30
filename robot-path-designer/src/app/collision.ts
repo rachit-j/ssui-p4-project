@@ -1,43 +1,51 @@
 import type { Obstacle } from "./editor";
 import type { Point } from "./scene";
 
+// Small tolerance for floating point errors
 const EPS = 1e-9;
 
-// moving point vs circle
+// Find contact from moving point against circle
+// 0 -> start, 1 -> end, null -> no collision
 function circleTime(
   from: Point,
   to: Point,
   center: Point,
   radius: number
 ): number | null {
+  // Movement vector
   const dx = to.x - from.x;
   const dy = to.y - from.y;
 
+  // Starting position relative to the center of the circle
   const mx = from.x - center.x;
   const my = from.y - center.y;
 
   const c = mx * mx + my * my - radius * radius;
 
-  // Already touching or overlapping.
+  // Already touching or overlapping
   if (c <= EPS) return 0;
 
+  // No meaningful movement and start is outside of circle
   const a = dx * dx + dy * dy;
   if (a <= EPS) return null;
 
+  // Solve the quadratic equation for where the movement meets the circle
   const b = mx * dx + my * dy;
   const discriminant = b * b - a * c;
 
+  // A negative discriminant means there is no intersection
   if (discriminant < -EPS) return null;
 
-  const t =
-    (-b - Math.sqrt(Math.max(0, discriminant))) / a;
+  // Smallest root gives the first contact
+  const t = (-b - Math.sqrt(Math.max(0, discriminant))) / a;
 
+  // Only find contact within this segement of movement
   return t >= -EPS && t <= 1 + EPS
     ? Math.max(0, Math.min(1, t))
     : null;
 }
 
-// moving point against rectangle
+// Find contact from moving point against rectangle
 function boxTime(
   from: Point,
   to: Point,
@@ -46,6 +54,7 @@ function boxTime(
   top: number,
   bottom: number
 ): number | null {
+  // Track interval where movement is inside both axis boundaries
   let enter = 0;
   let exit = 1;
 
@@ -54,16 +63,19 @@ function boxTime(
     [from.y, to.y - from.y, top, bottom],
   ]) {
     if (Math.abs(delta) <= EPS) {
+      // Without movement on this axis the start must be within its boundaries
       if (start < min - EPS || start > max + EPS) {
         return null;
       }
     } else {
+      // Find when the movement crosses each boundary on this axis
       const a = (min - start) / delta;
       const b = (max - start) / delta;
 
       enter = Math.max(enter, Math.min(a, b));
       exit = Math.min(exit, Math.max(a, b));
 
+      // No shared interval means movement does not hit rectangle
       if (enter > exit + EPS) return null;
     }
   }
@@ -71,13 +83,14 @@ function boxTime(
   return Math.max(0, Math.min(1, enter));
 }
 
-// circular robot againt one obstacle
+// Find contact between circular robot againt one obstacle
 export function collisionTime(
   from: Point,
   to: Point,
   radius: number,
   obstacle: Obstacle
 ): number | null {
+  // If the object is a circle return the result of circleTime
   if (obstacle.shape.kind === "circle") {
     return circleTime(
       from,
@@ -87,13 +100,16 @@ export function collisionTime(
     );
   }
 
+  // Essentially, above we added the radius in circletime so we can check
+  // the collision boundary. But for rectangles we have to extend it to
+  // see if the robot's center is in the extended area, which counts as a collision
+  // and we need 2 boxtimes and 4 circle times (for rounded corners since robot is round)
   const left = obstacle.x - obstacle.width / 2;
   const right = obstacle.x + obstacle.width / 2;
   const top = obstacle.y - obstacle.height / 2;
   const bottom = obstacle.y + obstacle.height / 2;
 
-  // account for radius
-  // and rounded corners
+  // account for radius and rounded corners
   const times = [
     boxTime(
       from, to,
@@ -125,6 +141,7 @@ export type PathCollision = {
   obstacle: Obstacle;
 };
 
+// Check the full path and return the first collision
 export function firstPathCollision(
   points: Point[],
   radius: number,
@@ -147,6 +164,7 @@ export function firstPathCollision(
     return { distance: 0, obstacle: overlap };
   }
 
+  // Total length of segments already checked
   let distance = 0;
 
   for (let i = 1; i < points.length; i++) {
@@ -163,6 +181,7 @@ export function firstPathCollision(
       obstacle: Obstacle;
     } | null = null;
 
+    // find the earliest obstacle (if its there)
     for (const obstacle of obstacles) {
       const t = collisionTime(from, to, radius, obstacle);
 
@@ -171,6 +190,7 @@ export function firstPathCollision(
       }
     }
 
+    // Return the total distance until the collision along the path
     if (nearest) {
       return {
         distance: distance + length * nearest.t,
@@ -181,5 +201,6 @@ export function firstPathCollision(
     distance += length;
   }
 
+  // We didnt hit an object
   return null;
 }
